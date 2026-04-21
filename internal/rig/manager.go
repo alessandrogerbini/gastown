@@ -935,6 +935,12 @@ func (m *Manager) verifyRigIdentity(rigPath, rigName string) error {
 
 // saveRigConfig writes the rig configuration to config.json.
 func (m *Manager) saveRigConfig(rigPath string, cfg *RigConfig) error {
+	return SaveRigConfig(rigPath, cfg)
+}
+
+// SaveRigConfig writes the rig configuration to config.json at the given rig path.
+// Exposed for callers outside the rig package (e.g., polecat pool management).
+func SaveRigConfig(rigPath string, cfg *RigConfig) error {
 	configPath := filepath.Join(rigPath, "config.json")
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

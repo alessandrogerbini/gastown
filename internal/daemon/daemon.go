@@ -868,6 +868,14 @@ func (d *Daemon) heartbeat(state *State) {
 	// Kill sessions that have been idle longer than the configured threshold.
 	d.reapIdlePolecats()
 
+	// 12c. Reconcile polecat pools back to their configured target size.
+	// Polecats can be nuked outside the happy path (stale cleanup, manual
+	// nukes, merge-triggered cleanup). Without auto-reconcile, operators had
+	// to re-run pool-init to restore the target. This keeps pool size stable
+	// across completions so `pool-init --size N` behaves as a persistent
+	// contract rather than a one-shot (gt-v97).
+	d.reconcilePolecatPools()
+
 	// 13. Clean up orphaned claude subagent processes (memory leak prevention)
 	// These are Task tool subagents that didn't clean up after completion.
 	// This is a safety net - Deacon patrol also does this more frequently.
@@ -2892,6 +2900,44 @@ func (d *Daemon) pruneStaleBranches() {
 
 	// Also prune in the town root itself (mayor clone)
 	pruneInDir(d.config.TownRoot, "town-root")
+}
+
+// reconcilePolecatPools shells out to `gt polecat pool-reconcile` for each
+// known rig. The subcommand is a no-op for rigs without pool_size configured,
+// and idempotent when the pool is already at target — so the cost is dominated
+// by rigs that are actually below target.
+//
+// Shelling out (like dispatchQueuedWork) avoids a circular import with cmd.
+// Errors are logged but non-fatal; the daemon continues regardless.
+func (d *Daemon) reconcilePolecatPools() {
+	rigs := d.getKnownRigs()
+	if len(rigs) == 0 {
+		return
+	}
+	for _, rigName := range rigs {
+		if ok, _ := d.isRigOperational(rigName); !ok {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		cmd := exec.CommandContext(ctx, "gt", "polecat", "pool-reconcile", rigName, "--quiet")
+		setSysProcAttr(cmd)
+		cmd.Dir = d.config.TownRoot
+		cmd.Env = append(os.Environ(), "GT_DAEMON=1", "BD_DOLT_AUTO_COMMIT=off")
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if ctx.Err() == context.DeadlineExceeded {
+			d.logger.Printf("Pool reconcile for %s timed out after 2m", rigName)
+		} else if err != nil {
+			// "no pool_size configured" is the expected no-op for rigs that
+			// never ran pool-init — log at debug-level so it doesn't spam.
+			if strings.Contains(string(out), "no pool_size configured") {
+				continue
+			}
+			d.logger.Printf("Pool reconcile for %s failed: %v (output: %s)", rigName, err, strings.TrimSpace(string(out)))
+		} else if len(out) > 0 {
+			d.logger.Printf("Pool reconcile for %s: %s", rigName, strings.TrimSpace(string(out)))
+		}
+	}
 }
 
 // dispatchQueuedWork shells out to `gt scheduler run` to dispatch scheduled beads.

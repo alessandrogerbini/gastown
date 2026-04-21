@@ -143,8 +143,11 @@ var (
 	polecatNukeDryRun        bool
 	polecatNukeForce         bool
 	polecatCheckRecoveryJSON bool
-	polecatPoolInitDryRun    bool
-	polecatPoolInitSize      int
+	polecatPoolInitDryRun      bool
+	polecatPoolInitSize        int
+	polecatPoolReconcileDryRun bool
+	polecatPoolReconcileSize   int
+	polecatPoolReconcileQuiet  bool
 )
 
 var polecatGCCmd = &cobra.Command{
@@ -294,6 +297,28 @@ Examples:
 	RunE: runPolecatPrune,
 }
 
+var polecatPoolReconcileCmd = &cobra.Command{
+	Use:   "pool-reconcile <rig>",
+	Short: "Top up the polecat pool back to its configured target size",
+	Long: `Reconcile a rig's polecat pool to the target size stored in rig config.
+
+Unlike pool-init, this command refuses to run if no pool_size is set on the
+rig — it is strictly a reconciler for pools that have already been initialized.
+It is idempotent: a no-op when the pool is already at target.
+
+This is the command to wire into automation (cron, daemon heartbeat, post-merge
+hooks). It ensures the pool survives ad-hoc polecat nukes without operator
+intervention (gt-v97).
+
+Examples:
+  gt polecat pool-reconcile gastown
+  gt polecat pool-reconcile gastown --dry-run
+  gt polecat pool-reconcile gastown --quiet
+  gt polecat pool-reconcile gastown --size 6   # temporary override, not persisted`,
+	Args: cobra.ExactArgs(1),
+	RunE: runPolecatPoolReconcile,
+}
+
 var polecatPoolInitCmd = &cobra.Command{
 	Use:   "pool-init <rig>",
 	Short: "Initialize a persistent polecat pool for a rig",
@@ -362,6 +387,11 @@ func init() {
 	polecatPoolInitCmd.Flags().BoolVar(&polecatPoolInitDryRun, "dry-run", false, "Show what would be created without doing it")
 	polecatPoolInitCmd.Flags().IntVar(&polecatPoolInitSize, "size", 0, "Pool size (overrides rig config)")
 
+	// Pool-reconcile flags
+	polecatPoolReconcileCmd.Flags().BoolVar(&polecatPoolReconcileDryRun, "dry-run", false, "Show what would be created without doing it")
+	polecatPoolReconcileCmd.Flags().IntVar(&polecatPoolReconcileSize, "size", 0, "Pool size (overrides rig config; not persisted)")
+	polecatPoolReconcileCmd.Flags().BoolVar(&polecatPoolReconcileQuiet, "quiet", false, "Suppress output when pool is already at target (for automation)")
+
 	// Add subcommands
 	polecatCmd.AddCommand(polecatListCmd)
 	polecatCmd.AddCommand(polecatAddCmd)
@@ -374,6 +404,7 @@ func init() {
 	polecatCmd.AddCommand(polecatStaleCmd)
 	polecatCmd.AddCommand(polecatPruneCmd)
 	polecatCmd.AddCommand(polecatPoolInitCmd)
+	polecatCmd.AddCommand(polecatPoolReconcileCmd)
 
 	rootCmd.AddCommand(polecatCmd)
 }
@@ -1679,6 +1710,8 @@ func runPolecatPrune(cmd *cobra.Command, args []string) error {
 // runPolecatPoolInit creates a persistent polecat pool for a rig.
 // Creates N polecats with identities and worktrees in IDLE state.
 // Existing polecats are preserved — only new ones are created.
+// If --size is provided, the target is persisted to rig config so future
+// reconciliations (manual or daemon-driven) know the intended pool size.
 func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 	rigName := args[0]
 
@@ -1687,9 +1720,10 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	rigCfg, cfgErr := rig.LoadRigConfig(r.Path)
+
 	// Determine pool size: flag > rig config > default
 	poolSize := 4 // default
-	rigCfg, cfgErr := rig.LoadRigConfig(r.Path)
 	if cfgErr == nil && rigCfg.PolecatPoolSize > 0 {
 		poolSize = rigCfg.PolecatPoolSize
 	}
@@ -1697,13 +1731,64 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		poolSize = polecatPoolInitSize
 	}
 
-	// Determine names: rig config > name pool theme
+	// Persist the flag-supplied size so subsequent reconcile runs know the
+	// target. Without this, an operator who runs `pool-init --size 6` once
+	// has to re-specify the size every reconciliation (gt-v97).
+	if !polecatPoolInitDryRun && polecatPoolInitSize > 0 && cfgErr == nil && rigCfg.PolecatPoolSize != polecatPoolInitSize {
+		rigCfg.PolecatPoolSize = polecatPoolInitSize
+		if saveErr := rig.SaveRigConfig(r.Path, rigCfg); saveErr != nil {
+			fmt.Printf("  %s couldn't persist pool_size to rig config: %v\n", style.Warning.Render("⚠"), saveErr)
+		}
+	}
+
 	var fixedNames []string
 	if cfgErr == nil && len(rigCfg.PolecatNames) > 0 {
 		fixedNames = rigCfg.PolecatNames
 	}
 
-	// List existing polecats to avoid recreating them
+	fmt.Printf("Initializing persistent polecat pool for %s (target size: %d)\n", rigName, poolSize)
+	return runPoolReconcile(mgr, rigName, poolSize, fixedNames, polecatPoolInitDryRun, true)
+}
+
+// runPolecatPoolReconcile brings the polecat pool back to the target size
+// configured in rig config.json. Idempotent: no-op when pool is already at
+// target. Refuses to run if no pool_size is configured — use `pool-init`
+// first to establish the target.
+func runPolecatPoolReconcile(cmd *cobra.Command, args []string) error {
+	rigName := args[0]
+
+	mgr, r, err := getPolecatManager(rigName)
+	if err != nil {
+		return err
+	}
+
+	rigCfg, cfgErr := rig.LoadRigConfig(r.Path)
+	if cfgErr != nil {
+		return fmt.Errorf("loading rig config: %w", cfgErr)
+	}
+	poolSize := rigCfg.PolecatPoolSize
+	if polecatPoolReconcileSize > 0 {
+		poolSize = polecatPoolReconcileSize
+	}
+	if poolSize <= 0 {
+		return fmt.Errorf("no pool_size configured for rig %s — run `gt polecat pool-init %s --size N` first",
+			rigName, rigName)
+	}
+
+	var fixedNames []string
+	if len(rigCfg.PolecatNames) > 0 {
+		fixedNames = rigCfg.PolecatNames
+	}
+
+	return runPoolReconcile(mgr, rigName, poolSize, fixedNames, polecatPoolReconcileDryRun, !polecatPoolReconcileQuiet)
+}
+
+// runPoolReconcile is the shared reconciliation logic used by both
+// `pool-init` and `pool-reconcile`. It lists existing polecats, figures out
+// which names to add to reach targetSize, and creates them (unless dryRun).
+// When verbose is false, no output is produced for the no-op case — useful
+// for automated reconciliation loops.
+func runPoolReconcile(mgr *polecat.Manager, rigName string, targetSize int, fixedNames []string, dryRun, verbose bool) error {
 	existing, err := mgr.List()
 	if err != nil {
 		return fmt.Errorf("listing existing polecats: %w", err)
@@ -1713,17 +1798,10 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		existingNames[p.Name] = true
 	}
 
-	fmt.Printf("Initializing persistent polecat pool for %s (target size: %d)\n", rigName, poolSize)
-	if len(existing) > 0 {
-		fmt.Printf("  Existing polecats: %d\n", len(existing))
-	}
-
-	// Build the list of names to create
 	var namesToCreate []string
 	if len(fixedNames) > 0 {
-		// Use configured names, skip ones that already exist
 		for _, name := range fixedNames {
-			if len(namesToCreate)+len(existingNames) >= poolSize {
+			if len(namesToCreate)+len(existingNames) >= targetSize {
 				break
 			}
 			if !existingNames[name] {
@@ -1731,10 +1809,9 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 			}
 		}
 	} else {
-		// Use name pool allocation for new names
 		namePool := mgr.GetNamePool()
 		namePool.Reconcile(existingNamesList(existing))
-		for len(namesToCreate)+len(existingNames) < poolSize {
+		for len(namesToCreate)+len(existingNames) < targetSize {
 			name, allocErr := namePool.Allocate()
 			if allocErr != nil {
 				return fmt.Errorf("allocating polecat name: %w", allocErr)
@@ -1745,12 +1822,18 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	if verbose && len(existing) > 0 {
+		fmt.Printf("  Existing polecats: %d\n", len(existing))
+	}
+
 	if len(namesToCreate) == 0 {
-		fmt.Printf("\n%s Pool already at target size (%d polecats).\n", style.Bold.Render("✓"), len(existing))
+		if verbose {
+			fmt.Printf("\n%s Pool already at target size (%d polecats).\n", style.Bold.Render("✓"), len(existing))
+		}
 		return nil
 	}
 
-	if polecatPoolInitDryRun {
+	if dryRun {
 		fmt.Printf("\nWould create %d polecat(s):\n", len(namesToCreate))
 		for _, name := range namesToCreate {
 			fmt.Printf("  %s %s\n", style.Dim.Render("→"), name)
@@ -1758,8 +1841,7 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Create each polecat
-	fmt.Printf("\nCreating %d polecat(s)...\n", len(namesToCreate))
+	fmt.Printf("\nCreating %d polecat(s) for %s...\n", len(namesToCreate), rigName)
 	created := 0
 	for _, name := range namesToCreate {
 		fmt.Printf("  %s Creating %s...", style.Dim.Render("→"), name)
@@ -1768,7 +1850,6 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 			fmt.Printf(" %s %v\n", style.Warning.Render("FAILED"), addErr)
 			continue
 		}
-		// Set agent state to idle (polecat was created without work)
 		if stateErr := mgr.SetAgentState(name, "idle"); stateErr != nil {
 			fmt.Printf(" %s (created but couldn't set idle state: %v)\n", style.Warning.Render("⚠"), stateErr)
 		} else {
@@ -1777,9 +1858,8 @@ func runPolecatPoolInit(cmd *cobra.Command, args []string) error {
 		created++
 	}
 
-	fmt.Printf("\n%s Pool initialized: %d created, %d total (target: %d)\n",
-		style.Bold.Render("✓"), created, created+len(existing), poolSize)
-
+	fmt.Printf("\n%s Pool reconciled: %d created, %d total (target: %d)\n",
+		style.Bold.Render("✓"), created, created+len(existing), targetSize)
 	return nil
 }
 
