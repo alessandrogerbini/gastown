@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,12 @@ import (
 
 const (
 	defaultCheckpointDogInterval = 10 * time.Minute
+
+	// checkpointDeadMarker is a file dropped in a polecat's parent dir after
+	// the checkpoint_dog preserves WIP from a dead tmux session. Its presence
+	// tells later cycles the frozen worktree has already been captured, and
+	// signals downstream cleanup that dead-session WIP is safe on disk.
+	checkpointDeadMarker = ".checkpoint-dead"
 )
 
 // CheckpointDogConfig holds configuration for the checkpoint_dog patrol.
@@ -82,8 +89,12 @@ func (d *Daemon) runCheckpointDog() {
 	mol.closeStep("report")
 }
 
-// checkpointRigPolecats checkpoints dirty polecat worktrees in a single rig.
-// Returns (scanned, checkpointed) counts.
+// checkpointRigPolecats checkpoints dirty polecat worktrees in a single rig,
+// including those belonging to dead tmux sessions. Preserving dead-session WIP
+// gives crash recovery a chance to surface work that would otherwise vanish
+// with the sandbox. Dead sessions get a .checkpoint-dead marker so the next
+// cycle doesn't re-commit a frozen worktree; the marker is cleared if the
+// session revives. Returns (scanned, checkpointed) counts.
 func (d *Daemon) checkpointRigPolecats(rigName string) (int, int) {
 	polecatsDir := filepath.Join(d.config.TownRoot, rigName, "polecats")
 	polecats, err := listPolecatWorktrees(polecatsDir)
@@ -97,25 +108,72 @@ func (d *Daemon) checkpointRigPolecats(rigName string) (int, int) {
 	for _, polecatName := range polecats {
 		scanned++
 
-		// Check if tmux session is alive — only checkpoint active sessions.
-		// Dead sessions can't benefit from checkpoints.
+		polecatDir := filepath.Join(polecatsDir, polecatName)
+		hadDeadMarker := hasCheckpointDeadMarker(polecatDir)
+
 		sessionName := session.PolecatSessionName(session.PrefixFor(rigName), polecatName)
 		alive, err := d.tmux.HasSession(sessionName)
 		if err != nil {
 			d.logger.Printf("checkpoint_dog: error checking session %s: %v", sessionName, err)
 			continue
 		}
-		if !alive {
+
+		if alive && hadDeadMarker {
+			// Session revived — drop the stale marker so future dead-state
+			// transitions write a fresh one.
+			if err := removeCheckpointDeadMarker(polecatDir); err != nil {
+				d.logger.Printf("checkpoint_dog: failed to clear stale %s in %s/%s: %v",
+					checkpointDeadMarker, rigName, polecatName, err)
+			}
+			hadDeadMarker = false
+		}
+
+		if !alive && hadDeadMarker {
+			// Dead session already preserved on a prior cycle; avoid stacking
+			// redundant WIP commits on a worktree that can't change.
 			continue
 		}
 
-		workDir := filepath.Join(polecatsDir, polecatName)
-		if d.checkpointWorktree(workDir, rigName, polecatName) {
+		if d.checkpointWorktree(polecatDir, rigName, polecatName) {
 			checkpointed++
+		}
+
+		if !alive {
+			if err := writeCheckpointDeadMarker(polecatDir); err != nil {
+				d.logger.Printf("checkpoint_dog: failed to write %s in %s/%s: %v",
+					checkpointDeadMarker, rigName, polecatName, err)
+			} else {
+				d.logger.Printf("checkpoint_dog: marked dead-session worktree %s/%s",
+					rigName, polecatName)
+			}
 		}
 	}
 
 	return scanned, checkpointed
+}
+
+// hasCheckpointDeadMarker reports whether the dead-session marker file exists
+// in the given polecat directory.
+func hasCheckpointDeadMarker(polecatDir string) bool {
+	_, err := os.Stat(filepath.Join(polecatDir, checkpointDeadMarker))
+	return err == nil
+}
+
+// writeCheckpointDeadMarker drops the dead-session marker, recording the UTC
+// timestamp of preservation. Idempotent: overwrites any existing marker.
+func writeCheckpointDeadMarker(polecatDir string) error {
+	path := filepath.Join(polecatDir, checkpointDeadMarker)
+	content := time.Now().UTC().Format(time.RFC3339) + "\n"
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+// removeCheckpointDeadMarker deletes the marker; returns nil if already absent.
+func removeCheckpointDeadMarker(polecatDir string) error {
+	path := filepath.Join(polecatDir, checkpointDeadMarker)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // checkpointWorktree creates a WIP checkpoint commit for a single worktree.
