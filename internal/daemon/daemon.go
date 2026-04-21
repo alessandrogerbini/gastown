@@ -1273,9 +1273,11 @@ func (d *Daemon) ensureBootRunning() {
 	d.logger.Println("Boot spawned successfully")
 }
 
-// hasActiveWork returns true if any bead store has in_progress or hooked beads.
-// These are the only states Boot can meaningfully act on: in_progress work may be
-// stuck, and hooked work is waiting on a polecat that may have died.
+// hasActiveWork returns true if any bead store has in_progress beads.
+// Hooked beads are intentionally excluded: patrol wisps spend most of their
+// life in hooked state between cycles, and counting them as "active" would
+// defeat the Boot idle guard's purpose. Deacon-specific hooked-patrol
+// detection lives in hasDeaconHookedPatrol (gt-c0s).
 //
 // Returns true conservatively on error or when no stores are available, so the
 // caller falls through to spawn Boot rather than suppressing it incorrectly.
@@ -1304,6 +1306,41 @@ func (d *Daemon) hasActiveWork() bool {
 		}
 	}
 	return false
+}
+
+// hasDeaconHookedPatrol returns true if the HQ store has a hooked patrol
+// wisp assigned to the Deacon. The Deacon is expected to loop between patrol
+// cycles via `gt patrol report`, but if its Claude session drops to the
+// prompt between cycles, it will sit idle with a freshly-created patrol wisp
+// hooked. The daemon must still nudge in this case — the normal idle guard
+// (which suppresses nudges when no in_progress work exists) would otherwise
+// leave the Deacon stalled indefinitely (gt-c0s).
+//
+// Returns false on error or missing HQ store — callers treat this as "no
+// deacon auto-loop needed" and fall back to the standard idle guard.
+func (d *Daemon) hasDeaconHookedPatrol() bool {
+	store, ok := d.beadsStores["hq"]
+	if !ok || store == nil {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(d.ctx, 5*time.Second)
+	defer cancel()
+
+	status := beadsdk.Status("hooked")
+	assignee := "deacon"
+	filter := beadsdk.IssueFilter{
+		Status:        &status,
+		Assignee:      &assignee,
+		TitleContains: constants.MolDeaconPatrol,
+		Limit:         1,
+	}
+	issues, err := store.SearchIssues(ctx, "", filter)
+	if err != nil {
+		d.logger.Printf("hasDeaconHookedPatrol: hq query failed: %v", err)
+		return false
+	}
+	return len(issues) > 0
 }
 
 // runDegradedBootTriage performs mechanical Boot logic without AI reasoning.
@@ -1501,7 +1538,14 @@ func (d *Daemon) checkDeaconHeartbeat() {
 		// Conservative: on store errors hasActiveWork returns true, so nudge fires.
 		// See also: runtime/runtime.go:99-101 — session-started nudge was removed
 		// for the same reason (it interrupted the deacon's await-signal backoff).
-		if !d.hasActiveWork() {
+		//
+		// Exception: a hooked Deacon patrol wisp means the Deacon should be
+		// executing the next cycle, not sleeping. `gt patrol report` creates a
+		// new patrol wisp and bumps the heartbeat, so if the heartbeat has gone
+		// stale *after* that refresh with a patrol wisp still hooked, the Deacon
+		// has dropped to idle between cycles and needs a nudge to resume
+		// (gt-c0s).
+		if !d.hasActiveWork() && !d.hasDeaconHookedPatrol() {
 			d.logger.Println("Deacon nudge skipped: no active work in flight, await-signal will fire naturally")
 			return
 		}

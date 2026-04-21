@@ -35,7 +35,23 @@ func (s *searchStorage) SearchIssues(_ context.Context, _ string, filter beadsdk
 	if filter.Status != nil {
 		status = string(*filter.Status)
 	}
-	return s.results[status], nil
+	issues := s.results[status]
+	if filter.Assignee == nil && filter.TitleContains == "" {
+		return issues, nil
+	}
+	// Apply Assignee/TitleContains filters so tests can distinguish
+	// deacon-hooked patrol wisps from generic hooked work.
+	var filtered []*beadsdk.Issue
+	for _, issue := range issues {
+		if filter.Assignee != nil && issue.Assignee != *filter.Assignee {
+			continue
+		}
+		if filter.TitleContains != "" && !strings.Contains(issue.Title, filter.TitleContains) {
+			continue
+		}
+		filtered = append(filtered, issue)
+	}
+	return filtered, nil
 }
 
 // writeDeaconHeartbeat writes a fresh or stale deacon heartbeat file to townRoot.

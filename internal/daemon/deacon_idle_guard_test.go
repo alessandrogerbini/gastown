@@ -99,16 +99,28 @@ func TestCheckDeaconHeartbeat_IdleGuard(t *testing.T) {
 			desc:             "Nudge must fire when in_progress work exists",
 		},
 		{
-			name:         "hooked only: stale heartbeat, patrol wisp — nudge suppressed",
+			name:         "hooked deacon patrol: stale heartbeat — nudge sent (auto-loop)",
 			heartbeatAge: 10 * time.Minute,
 			stores: map[string]beadsdk.Storage{
 				"hq": &searchStorage{results: map[string][]*beadsdk.Issue{
-					"hooked": {{ID: "hq-wisp-34zi"}},
+					"hooked": {{ID: "hq-wisp-34zi", Title: "mol-deacon-patrol cycle 42", Assignee: "deacon"}},
+				}},
+			},
+			wantNudgeLog:     true,
+			wantIdleGuardLog: false,
+			desc:             "A hooked Deacon patrol wisp with stale heartbeat means the Deacon dropped to idle between patrol cycles; nudge must fire to resume the loop (gt-c0s).",
+		},
+		{
+			name:         "hooked non-deacon wisp: stale heartbeat — nudge suppressed",
+			heartbeatAge: 10 * time.Minute,
+			stores: map[string]beadsdk.Storage{
+				"hq": &searchStorage{results: map[string][]*beadsdk.Issue{
+					"hooked": {{ID: "hq-wisp-77ab", Title: "mol-polecat-work", Assignee: "gastown/polecats/jasper"}},
 				}},
 			},
 			wantNudgeLog:     false,
 			wantIdleGuardLog: true,
-			desc:             "Patrol wisps in hooked state do not count as active work; nudge must be suppressed",
+			desc:             "Hooked polecat work does not mean the Deacon should be running; idle guard must still suppress the nudge so await-signal backoff is not interrupted.",
 		},
 		{
 			name:         "store error: stale heartbeat, store fails — nudge sent conservatively",

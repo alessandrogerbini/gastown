@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/steveyegge/gastown/internal/beads"
 	"github.com/steveyegge/gastown/internal/constants"
+	"github.com/steveyegge/gastown/internal/deacon"
 	"github.com/steveyegge/gastown/internal/formula"
 	"github.com/steveyegge/gastown/internal/style"
 )
@@ -134,6 +135,18 @@ func runPatrolReport(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Printf("%s Started new patrol: %s\n", style.Success.Render("✓"), newPatrolID)
+
+	// Bump the deacon heartbeat so the stuck-agent-dog can distinguish
+	// "idle between patrol cycles" from "stuck mid-patrol" (gt-c0s).
+	// Without this, the heartbeat written at the start of the old cycle goes
+	// stale during the post-report idle window and the daemon can't tell
+	// whether to trigger the next cycle or assume the Deacon is stuck.
+	if roleInfo.Role == RoleDeacon {
+		if err := deacon.TouchWithAction(roleInfo.TownRoot, "patrol cycle complete, awaiting next", 0, 0); err != nil {
+			style.PrintWarning("could not refresh heartbeat after patrol report: %v", err)
+		}
+	}
+
 	return nil
 }
 
