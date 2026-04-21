@@ -1870,10 +1870,12 @@ func TestCreateStagedConvoy_CleanReady(t *testing.T) {
 		t.Errorf("bd.log should contain '--status=staged_ready', got:\n%s", logContent)
 	}
 
-	// Verify bd dep add was called for each slingable bead.
+	// Verify bd dep add was called for each slingable bead. Cross-rig refs are
+	// wrapped as external:<prefix>:<id> so bd skips local lookup (gt-8ea).
 	for _, beadID := range []string{"gt-a", "gt-b", "gt-c"} {
-		if !strings.Contains(logContent, "dep add "+convoyID+" "+beadID) {
-			t.Errorf("bd.log should contain 'dep add %s %s', got:\n%s", convoyID, beadID, logContent)
+		want := "dep add " + convoyID + " external:gt:" + beadID
+		if !strings.Contains(logContent, want) {
+			t.Errorf("bd.log should contain %q, got:\n%s", want, logContent)
 		}
 	}
 }
@@ -1918,10 +1920,12 @@ func TestCreateStagedConvoy_TracksOnlySlingable(t *testing.T) {
 	}
 	logContent := string(logBytes)
 
-	// Slingable beads (tasks and bugs) should be tracked.
+	// Slingable beads (tasks and bugs) should be tracked. Cross-rig refs are
+	// wrapped as external:<prefix>:<id> so bd skips local lookup (gt-8ea).
 	for _, beadID := range []string{"gt-t1", "gt-b1", "gt-t2"} {
-		if !strings.Contains(logContent, "dep add "+convoyID+" "+beadID) {
-			t.Errorf("bd.log should contain 'dep add %s %s' for slingable bead, got:\n%s", convoyID, beadID, logContent)
+		want := "dep add " + convoyID + " external:gt:" + beadID
+		if !strings.Contains(logContent, want) {
+			t.Errorf("bd.log should contain %q for slingable bead, got:\n%s", want, logContent)
 		}
 	}
 

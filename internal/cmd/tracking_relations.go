@@ -17,20 +17,22 @@ var (
 )
 
 func addTrackingRelation(townRoot, trackerID, issueID string) error {
-	if err := mutateTrackingRelationViaStore(townRoot, trackerID, issueID, true); err != nil {
-		return fallbackTrackingRelation(townRoot, trackerID, issueID, true, err)
+	targetID := trackingDependsOnID(townRoot, issueID)
+	if err := mutateTrackingRelationViaStore(townRoot, trackerID, targetID, true); err != nil {
+		return fallbackTrackingRelation(townRoot, trackerID, targetID, true, err)
 	}
 	return nil
 }
 
 func removeTrackingRelation(townRoot, trackerID, issueID string) error {
-	if err := mutateTrackingRelationViaStore(townRoot, trackerID, issueID, false); err != nil {
-		return fallbackTrackingRelation(townRoot, trackerID, issueID, false, err)
+	targetID := trackingDependsOnID(townRoot, issueID)
+	if err := mutateTrackingRelationViaStore(townRoot, trackerID, targetID, false); err != nil {
+		return fallbackTrackingRelation(townRoot, trackerID, targetID, false, err)
 	}
 	return nil
 }
 
-func mutateTrackingRelationViaStore(townRoot, trackerID, issueID string, add bool) error {
+func mutateTrackingRelationViaStore(townRoot, trackerID, targetID string, add bool) error {
 	resolvedBeads := beads.ResolveBeadsDir(townRoot)
 	if resolvedBeads == "" {
 		return fmt.Errorf("resolving town beads dir")
@@ -46,7 +48,6 @@ func mutateTrackingRelationViaStore(townRoot, trackerID, issueID string, add boo
 	}
 	defer cleanup()
 
-	targetID := trackingDependsOnID(townRoot, issueID)
 	actor := os.Getenv("BD_ACTOR")
 	if actor == "" {
 		actor = detectSender()
@@ -64,10 +65,14 @@ func mutateTrackingRelationViaStore(townRoot, trackerID, issueID string, add boo
 	return store.RemoveDependency(ctx, trackerID, targetID, actor)
 }
 
-func fallbackTrackingRelation(townRoot, trackerID, issueID string, add bool, storeErr error) error {
-	args := []string{"dep", "add", trackerID, issueID, "--type=tracks"}
+// fallbackTrackingRelation invokes `bd dep add/remove` against the town beads
+// dir. targetID must already be in the store-ready form: cross-rig refs must
+// be wrapped as `external:<rig>:<id>` so bd skips the local lookup that would
+// otherwise fail (gt-8ea).
+func fallbackTrackingRelation(townRoot, trackerID, targetID string, add bool, storeErr error) error {
+	args := []string{"dep", "add", trackerID, targetID, "--type=tracks"}
 	if !add {
-		args = []string{"dep", "remove", trackerID, issueID, "--type=tracks"}
+		args = []string{"dep", "remove", trackerID, targetID, "--type=tracks"}
 	}
 
 	if out, err := BdCmd(args...).Dir(townRoot).WithAutoCommit().StripBeadsDir().CombinedOutput(); err != nil {
