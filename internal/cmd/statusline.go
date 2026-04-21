@@ -709,7 +709,10 @@ func getHookedWork(identity string, maxLen int, beadsDir string) string {
 		return ""
 	}
 
-	// Return first hooked bead's ID and title, truncated
+	// Return newest hooked bead's ID and title, truncated.
+	// Multiple hooked beads can accumulate for one agent (see gt-cbz);
+	// sort so stale handoffs don't mask the current one.
+	sortIssuesByNewestFirst(hookedBeads)
 	bead := hookedBeads[0]
 	display := fmt.Sprintf("%s: %s", bead.ID, bead.Title)
 	if len(display) > maxLen {

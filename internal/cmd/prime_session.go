@@ -346,6 +346,7 @@ func detectSessionState(ctx RoleContext) SessionState {
 		})
 		if err == nil && len(hookedBeads) > 0 {
 			state.State = "autonomous"
+			sortIssuesByNewestFirst(hookedBeads)
 			state.HookedBead = hookedBeads[0].ID
 			return state
 		}
@@ -357,6 +358,7 @@ func detectSessionState(ctx RoleContext) SessionState {
 		})
 		if err == nil && len(inProgressBeads) > 0 {
 			state.State = "autonomous"
+			sortIssuesByNewestFirst(inProgressBeads)
 			state.HookedBead = inProgressBeads[0].ID
 			return state
 		}
@@ -370,6 +372,7 @@ func detectSessionState(ctx RoleContext) SessionState {
 				Priority: -1,
 			}); err == nil && len(townHooked) > 0 {
 				state.State = "autonomous"
+				sortIssuesByNewestFirst(townHooked)
 				state.HookedBead = townHooked[0].ID
 				return state
 			}
@@ -379,6 +382,7 @@ func detectSessionState(ctx RoleContext) SessionState {
 				Priority: -1,
 			}); err == nil && len(townIP) > 0 {
 				state.State = "autonomous"
+				sortIssuesByNewestFirst(townIP)
 				state.HookedBead = townIP[0].ID
 				return state
 			}

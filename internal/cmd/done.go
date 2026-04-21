@@ -1672,6 +1672,10 @@ func findHookedBeadForAgent(bd *beads.Beads, agentID string) string {
 	if err != nil || len(hookedBeads) == 0 {
 		return ""
 	}
+	// When multiple hooked beads exist for one agent (bd allows this — see
+	// TestHookSlot_Singleton), prefer the newest so stale handoffs don't
+	// cause gt done to act on the wrong bead. See gt-cbz.
+	sortIssuesByNewestFirst(hookedBeads)
 	return hookedBeads[0].ID
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +17,18 @@ import (
 	"github.com/steveyegge/gastown/internal/style"
 	"github.com/steveyegge/gastown/internal/workspace"
 )
+
+// sortIssuesByNewestFirst orders issues so the most recently created comes
+// first. Hook lookups pick result[0], and bd allows multiple beads with
+// status=hooked for the same assignee (see TestHookSlot_Singleton). When
+// handoff mail beads accumulate — e.g., across an estop+thaw that leaves
+// older hooks undisturbed — the underlying list order is not guaranteed to
+// put the newest first, so we sort explicitly on CreatedAt.
+func sortIssuesByNewestFirst(issues []*beads.Issue) {
+	sort.SliceStable(issues, func(i, j int) bool {
+		return issues[i].CreatedAt > issues[j].CreatedAt
+	})
+}
 
 // Note: Agent field parsing is now in internal/beads/fields.go (AgentFields, ParseAgentFields)
 
@@ -455,6 +468,7 @@ func runMoleculeStatus(cmd *cobra.Command, args []string) error {
 		}
 
 		if len(hookedBeads) > 0 {
+			sortIssuesByNewestFirst(hookedBeads)
 			return hookedBeads[0]
 		}
 		return nil
@@ -1225,6 +1239,7 @@ func scanAllRigsForHookedBeads(townRoot, target string) []*beads.Issue {
 		}
 
 		if len(hookedBeads) > 0 {
+			sortIssuesByNewestFirst(hookedBeads)
 			return hookedBeads
 		}
 
@@ -1239,6 +1254,7 @@ func scanAllRigsForHookedBeads(townRoot, target string) []*beads.Issue {
 		}
 
 		if len(inProgressBeads) > 0 {
+			sortIssuesByNewestFirst(inProgressBeads)
 			return inProgressBeads
 		}
 	}

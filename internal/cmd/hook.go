@@ -545,6 +545,7 @@ func runHookShow(cmd *cobra.Command, args []string) error {
 		}
 		info := compactInfo{Agent: target}
 		if len(hookedBeads) > 0 {
+			sortIssuesByNewestFirst(hookedBeads)
 			info.BeadID = hookedBeads[0].ID
 			info.Title = hookedBeads[0].Title
 			info.Status = hookedBeads[0].Status
@@ -561,6 +562,7 @@ func runHookShow(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
+	sortIssuesByNewestFirst(hookedBeads)
 	bead := hookedBeads[0]
 	fmt.Printf("%s: %s '%s' [%s]\n", target, bead.ID, bead.Title, bead.Status)
 	return nil

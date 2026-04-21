@@ -783,6 +783,7 @@ func findAgentWorkOnce(ctx RoleContext, agentID string) (*beads.Issue, error) {
 	if len(hookedBeads) == 0 {
 		return nil, nil
 	}
+	sortIssuesByNewestFirst(hookedBeads)
 	return hookedBeads[0], nil
 }
 

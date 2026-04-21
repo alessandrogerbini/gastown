@@ -128,6 +128,8 @@ func runUnslingWith(cmd *cobra.Command, args []string, dryRun, force bool) error
 		Priority: -1,
 	})
 	if listErr == nil && len(hookedBeads) > 0 {
+		// Prefer the newest hooked bead when multiple exist (see gt-cbz).
+		sortIssuesByNewestFirst(hookedBeads)
 		hookedBeadID = hookedBeads[0].ID
 	}
 
@@ -143,6 +145,7 @@ func runUnslingWith(cmd *cobra.Command, args []string, dryRun, force bool) error
 			Assignee: agentID,
 			Priority: -1,
 		}); err == nil && len(townHooked) > 0 {
+			sortIssuesByNewestFirst(townHooked)
 			hookedBeadID = townHooked[0].ID
 		} else {
 			// Also search with normalized identity (mail beads use normalized form)
@@ -153,6 +156,7 @@ func runUnslingWith(cmd *cobra.Command, args []string, dryRun, force bool) error
 					Assignee: normalizedID,
 					Priority: -1,
 				}); err == nil && len(townHooked) > 0 {
+					sortIssuesByNewestFirst(townHooked)
 					hookedBeadID = townHooked[0].ID
 				}
 			}

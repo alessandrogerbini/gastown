@@ -286,6 +286,7 @@ func detectHookedBead(workDir string, ctx RoleInfo) string {
 		return ""
 	}
 
+	sortIssuesByNewestFirst(hookedBeads)
 	return hookedBeads[0].ID
 }
 
