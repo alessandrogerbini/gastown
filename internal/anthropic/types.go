@@ -33,3 +33,5 @@ var (
 	ErrNoCredential       = errors.New("anthropic: no credential found (no account configured and no env key set)")
 	ErrCredentialRejected = errors.New("anthropic: credential rejected by API (HTTP 401)")
 )
+
+func (s CredentialSource) String() string { return string(s) }
