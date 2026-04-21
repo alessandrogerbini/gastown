@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Patrol wisps no longer age-deleted mid-cycle (gt-82v)** — The deacon,
+  witness, and refinery patrol formulas ran `bd mol wisp gc --age 1h --force`
+  in their inbox-check step without a type filter. If a patrol cycle sat idle
+  between cycles (e.g. the gt-c0s daemon-auto-trigger gap), the pre-created
+  next-cycle patrol wisp never got heartbeat-bumped and was reaped as if
+  abandoned, breaking cycle continuity and forcing `gt patrol new` fallback.
+  The GC invocation now excludes `patrol` and `agent` wisp types; patrol
+  wisps are already lifecycle-managed by `autoSpawnPatrol` /
+  `burnPreviousPatrolWisps`, and agent beads are persistent identity.
 - **`gt dog done` closes accumulated plugin mails** — Plugin dispatch mails sent
   by the daemon to dogs were never closed after execution, causing dog inboxes
   to accumulate hundreds of open "Plugin: X" beads. On every UserPromptSubmit

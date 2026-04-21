@@ -168,8 +168,41 @@ func TestPatrolFormulasHaveWispGC(t *testing.T) {
 					"See steveyegge/gastown#1712.",
 					name)
 			}
+
+			// The age-based GC must exclude patrol wisps so pre-created
+			// next-cycle patrol wisps survive idle gaps between cycles
+			// (gt-c0s daemon-auto-trigger gap). Patrol wisps are managed
+			// by autoSpawnPatrol / burnPreviousPatrolWisps, not age GC.
+			// Agent wisps are persistent identity and must never age out.
+			// Regression test for gt-82v.
+			ageGCLine := findLineContaining(inboxDesc, "bd mol wisp gc --age")
+			if ageGCLine == "" {
+				t.Errorf("%s inbox-check step missing age-based wisp GC line", name)
+			} else if !strings.Contains(ageGCLine, "--exclude-type") ||
+				!strings.Contains(ageGCLine, "patrol") {
+				t.Errorf("%s age-based wisp GC missing --exclude-type patrol.\n"+
+					"Got: %q\n"+
+					"Age GC must exclude patrol wisps (managed by autoSpawnPatrol /\n"+
+					"burnPreviousPatrolWisps, not age-based GC). Without this exclusion,\n"+
+					"pre-created next-cycle patrol wisps are reaped if a cycle sits idle\n"+
+					"(e.g. the gt-c0s daemon-auto-trigger gap), breaking cycle continuity.\n"+
+					"See gt-82v.",
+					name, ageGCLine)
+			}
 		})
 	}
+}
+
+// findLineContaining returns the first line in s that contains substr,
+// or "" if none. Used by patrol-formula tests that need to assert on
+// the contents of a single command line within a larger description.
+func findLineContaining(s, substr string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, substr) {
+			return line
+		}
+	}
+	return ""
 }
 
 // TestPatrolFormulasUseDynamicBeadResolution verifies that patrol formulas
