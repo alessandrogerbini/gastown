@@ -94,6 +94,20 @@ Full OAuth-style token exchange with a gt daemon speaking a local
 protocol over a unix socket. Rejected as YAGNI — complexity is
 disproportionate to the problem.
 
+### E. No probing — infer rate-limit state from tmux session output
+
+An earlier design discussion (hq-s2px handoff, 2026-04-10) explored
+avoiding API probes entirely: scan Claude Code session output in tmux
+panes for "rate limit" banners and surface them as signal. Rejected
+for this spec because (1) the bead was re-dispatched with the explicit
+title "OAuth credential delegation", indicating the mayor has since
+chosen delegation over inference; (2) tmux scraping is fragile across
+Claude Code versions and session states; (3) delegation solves the
+credentialing problem for *any* plugin that needs API access, not just
+rate-limit monitoring — making the broker reusable. The earlier option
+remains viable as a follow-on if broker probing proves too costly; the
+designs are not mutually exclusive.
+
 ## Chosen design
 
 ### Components
