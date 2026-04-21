@@ -21,7 +21,7 @@ func TestProbe_OKReadsHeaders(t *testing.T) {
 	defer srv.Close()
 
 	c := &Credential{Source: SourceKeychain, Token: "tok", HeaderKey: "Authorization"}
-	res, err := probeAt(context.Background(), srv.URL, c, 5*time.Second)
+	res, err := ProbeAt(context.Background(), srv.URL, c, 5*time.Second)
 	if err != nil {
 		t.Fatalf("probeAt: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestProbe_401ReturnsErr(t *testing.T) {
 	defer srv.Close()
 
 	c := &Credential{Source: SourceEnvAPIKey, Token: "bad", HeaderKey: "x-api-key"}
-	if _, err := probeAt(context.Background(), srv.URL, c, 5*time.Second); err != ErrCredentialRejected {
+	if _, err := ProbeAt(context.Background(), srv.URL, c, 5*time.Second); err != ErrCredentialRejected {
 		t.Fatalf("want ErrCredentialRejected, got %v", err)
 	}
 }
@@ -54,7 +54,7 @@ func TestProbe_APIKeyHeader(t *testing.T) {
 	defer srv.Close()
 
 	c := &Credential{Source: SourceEnvAPIKey, Token: "sk-123", HeaderKey: "x-api-key"}
-	if _, err := probeAt(context.Background(), srv.URL, c, 5*time.Second); err != nil {
+	if _, err := ProbeAt(context.Background(), srv.URL, c, 5*time.Second); err != nil {
 		t.Fatalf("probeAt: %v", err)
 	}
 	if got != "sk-123" {
@@ -69,7 +69,7 @@ func TestProbe_NeverLogsToken(t *testing.T) {
 	defer srv.Close()
 
 	c := &Credential{Source: SourceKeychain, Token: "SECRET-DO-NOT-LOG", HeaderKey: "Authorization"}
-	res, err := probeAt(context.Background(), srv.URL, c, 5*time.Second)
+	res, err := ProbeAt(context.Background(), srv.URL, c, 5*time.Second)
 	if err != nil {
 		t.Fatalf("probeAt: %v", err)
 	}

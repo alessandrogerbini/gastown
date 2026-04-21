@@ -11,10 +11,10 @@ import (
 const defaultProbeURL = "https://api.anthropic.com/v1/messages"
 
 func Probe(ctx context.Context, c *Credential) (*ProbeResult, error) {
-	return probeAt(ctx, defaultProbeURL, c, 10*time.Second)
+	return ProbeAt(ctx, defaultProbeURL, c, 10*time.Second)
 }
 
-func probeAt(ctx context.Context, url string, c *Credential, timeout time.Duration) (*ProbeResult, error) {
+func ProbeAt(ctx context.Context, url string, c *Credential, timeout time.Duration) (*ProbeResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
