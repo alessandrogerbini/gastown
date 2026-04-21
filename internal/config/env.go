@@ -350,6 +350,15 @@ func AgentEnv(cfg AgentEnvConfig) map[string]string {
 		}
 	}
 
+	// Keys to deny when Role == "dog". Dogs get Anthropic credentials from the
+	// gt anthropic broker (Keychain OAuth -> .credentials.json), not from raw
+	// parent-shell env vars. Stripping here ensures plugin code can't accidentally
+	// fall back to a stale/wrong API key. See gt-4hz.
+	dogDenyKeys := map[string]bool{
+		"ANTHROPIC_API_KEY":    true,
+		"ANTHROPIC_AUTH_TOKEN": true,
+	}
+
 	// Pass through cloud API credentials and provider configuration from the parent shell.
 	// Only variables explicitly listed here are forwarded; all others are blocked for isolation.
 	for _, key := range []string{
@@ -410,6 +419,9 @@ func AgentEnv(cfg AgentEnvConfig) map[string]string {
 		"CLAUDE_CODE_CLIENT_KEY",
 		"CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
 	} {
+		if cfg.Role == "dog" && dogDenyKeys[key] {
+			continue
+		}
 		if val := os.Getenv(key); val != "" {
 			env[key] = val
 		}

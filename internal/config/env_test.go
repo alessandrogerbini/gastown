@@ -1330,3 +1330,40 @@ func TestAgentEnv_EffortLevel(t *testing.T) {
 		}
 	})
 }
+
+// TestAgentEnv_DogRoleOmitsAnthropicCreds verifies that role=dog AgentEnv
+// strips ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN even when the parent
+// shell has them set. Dogs get credentials from the gt anthropic broker,
+// not from raw env passthrough (gt-4hz).
+func TestAgentEnv_DogRoleOmitsAnthropicCreds(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-parent-key")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "parent-auth-token")
+
+	env := AgentEnv(AgentEnvConfig{
+		Role:      "dog",
+		AgentName: "alpha",
+		TownRoot:  "/town",
+	})
+
+	assertNotSet(t, env, "ANTHROPIC_API_KEY")
+	assertNotSet(t, env, "ANTHROPIC_AUTH_TOKEN")
+}
+
+// TestAgentEnv_PolecatRoleKeepsAnthropicCreds verifies that non-dog roles
+// still receive ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN from the parent
+// shell — the dog-specific strip must not regress passthrough for polecats,
+// crew, etc. (gt-4hz).
+func TestAgentEnv_PolecatRoleKeepsAnthropicCreds(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-parent-key")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "parent-auth-token")
+
+	env := AgentEnv(AgentEnvConfig{
+		Role:      "polecat",
+		Rig:       "myrig",
+		AgentName: "Toast",
+		TownRoot:  "/town",
+	})
+
+	assertEnv(t, env, "ANTHROPIC_API_KEY", "sk-ant-parent-key")
+	assertEnv(t, env, "ANTHROPIC_AUTH_TOKEN", "parent-auth-token")
+}
