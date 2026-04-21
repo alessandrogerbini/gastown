@@ -856,6 +856,87 @@ func TestConvoyMergeStrategyBranching(t *testing.T) {
 	}
 }
 
+// TestIdleTransitionPreservesLocalMergeBranch verifies the gt-rj6 fix:
+// the DONE→IDLE transition must NOT delete the feature branch when the
+// convoy uses merge_strategy=local, because that branch is the deliverable
+// and was never pushed to origin.
+func TestIdleTransitionPreservesLocalMergeBranch(t *testing.T) {
+	tests := []struct {
+		name           string
+		mergeStrategy  string
+		oldBranch      string
+		defaultBranch  string
+		wantBranchKept bool
+	}{
+		{
+			name:           "mr strategy deletes feature branch",
+			mergeStrategy:  "mr",
+			oldBranch:      "polecat/jasper-abc",
+			defaultBranch:  "main",
+			wantBranchKept: false,
+		},
+		{
+			name:           "direct strategy deletes feature branch",
+			mergeStrategy:  "direct",
+			oldBranch:      "polecat/jasper-abc",
+			defaultBranch:  "main",
+			wantBranchKept: false,
+		},
+		{
+			name:           "empty strategy deletes feature branch",
+			mergeStrategy:  "",
+			oldBranch:      "polecat/jasper-abc",
+			defaultBranch:  "main",
+			wantBranchKept: false,
+		},
+		{
+			name:           "local strategy preserves feature branch",
+			mergeStrategy:  "local",
+			oldBranch:      "polecat/jasper-abc",
+			defaultBranch:  "main",
+			wantBranchKept: true,
+		},
+		{
+			name:           "default branch is never deleted regardless of strategy",
+			mergeStrategy:  "mr",
+			oldBranch:      "main",
+			defaultBranch:  "main",
+			wantBranchKept: true,
+		},
+		{
+			name:           "master branch is never deleted regardless of strategy",
+			mergeStrategy:  "mr",
+			oldBranch:      "master",
+			defaultBranch:  "main",
+			wantBranchKept: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Mirror the branch-delete gate from runDone's IDLE transition
+			// (done.go, "Delete the old polecat branch" block).
+			var convoyInfo *ConvoyInfo
+			if tt.mergeStrategy != "" {
+				convoyInfo = &ConvoyInfo{MergeStrategy: tt.mergeStrategy}
+			}
+			preserveBranch := convoyInfo != nil && convoyInfo.MergeStrategy == "local"
+
+			branchKept := true
+			if tt.oldBranch != "" && tt.oldBranch != tt.defaultBranch && tt.oldBranch != "master" {
+				if !preserveBranch {
+					branchKept = false // would call DeleteBranch
+				}
+			}
+
+			if branchKept != tt.wantBranchKept {
+				t.Errorf("branchKept = %v, want %v (strategy=%q, branch=%q)",
+					branchKept, tt.wantBranchKept, tt.mergeStrategy, tt.oldBranch)
+			}
+		})
+	}
+}
+
 // TestConvoyMergeStrategyNotification verifies that the merge strategy
 // is included in the witness notification body when set to non-default values.
 func TestConvoyMergeStrategyNotification(t *testing.T) {

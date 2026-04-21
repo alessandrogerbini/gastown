@@ -1273,8 +1273,18 @@ notifyWitness:
 
 			// Delete the old polecat branch (non-fatal: cleanup only).
 			// This prevents stale branch accumulation from persistent polecats.
+			//
+			// EXCEPTION (gt-rj6): --merge=local deliberately skips origin push because
+			// the branch IS the deliverable — intended for human review or upstream PRs.
+			// Deleting the local branch here would destroy committed work (including any
+			// files auto-saved by the gt-pvx safety net above) with no remote copy to
+			// recover from. Preserve the branch so it remains accessible from the shared
+			// bare repo (mayor/rig/, other worktrees) for human follow-up.
+			preserveBranch := convoyInfo != nil && convoyInfo.MergeStrategy == "local"
 			if oldBranch != "" && oldBranch != defaultBranch && oldBranch != "master" {
-				if err := g.DeleteBranch(oldBranch, true); err != nil {
+				if preserveBranch {
+					fmt.Printf("%s Preserving branch %s (merge=local — human review)\n", style.Bold.Render("✓"), oldBranch)
+				} else if err := g.DeleteBranch(oldBranch, true); err != nil {
 					style.PrintWarning("could not delete old branch %s: %v", oldBranch, err)
 				} else {
 					fmt.Printf("%s Deleted old branch %s\n", style.Bold.Render("✓"), oldBranch)
