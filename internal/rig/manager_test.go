@@ -339,6 +339,49 @@ func TestListRigNames(t *testing.T) {
 	}
 }
 
+func TestSaveRigConfig_RoundTrip(t *testing.T) {
+	rigPath := t.TempDir()
+
+	original := &RigConfig{
+		Type:            "rig",
+		Version:         1,
+		Name:            "gastown",
+		GitURL:          "git@github.com:example/gastown.git",
+		DefaultBranch:   "main",
+		PolecatPoolSize: 6,
+		PolecatNames:    []string{"furiosa", "nux", "toast"},
+	}
+
+	if err := SaveRigConfig(rigPath, original); err != nil {
+		t.Fatalf("SaveRigConfig: %v", err)
+	}
+
+	loaded, err := LoadRigConfig(rigPath)
+	if err != nil {
+		t.Fatalf("LoadRigConfig: %v", err)
+	}
+
+	if loaded.PolecatPoolSize != 6 {
+		t.Errorf("PolecatPoolSize = %d, want 6", loaded.PolecatPoolSize)
+	}
+	if !slices.Equal(loaded.PolecatNames, original.PolecatNames) {
+		t.Errorf("PolecatNames = %v, want %v", loaded.PolecatNames, original.PolecatNames)
+	}
+
+	// Persist a second time with an updated size; ensure round-trip.
+	loaded.PolecatPoolSize = 8
+	if err := SaveRigConfig(rigPath, loaded); err != nil {
+		t.Fatalf("SaveRigConfig (update): %v", err)
+	}
+	reloaded, err := LoadRigConfig(rigPath)
+	if err != nil {
+		t.Fatalf("LoadRigConfig (update): %v", err)
+	}
+	if reloaded.PolecatPoolSize != 8 {
+		t.Errorf("after update PolecatPoolSize = %d, want 8", reloaded.PolecatPoolSize)
+	}
+}
+
 func TestRigSummary(t *testing.T) {
 	rig := &Rig{
 		Name:        "test",

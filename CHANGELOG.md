@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gt polecat pool-reconcile <rig>`** — Idempotent command that tops a rig's
+  polecat pool back to the target size stored in `config.json`. The daemon
+  invokes this every heartbeat so pool size stays at the `pool-init --size N`
+  target even when polecats are nuked outside the happy path (stale cleanup,
+  manual nukes, merge-triggered cleanup). `pool-init --size N` now persists
+  the target into rig config so reconciliation has a stable reference. (gt-v97)
+
 ### Fixed
 
 - **`gt dog done` closes accumulated plugin mails** — Plugin dispatch mails sent
