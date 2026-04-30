@@ -95,7 +95,7 @@ This happens when idle_cycles >= {{idle_effort_threshold}} (no events on channel
 
 Abbreviated patrol rules:
 - **inbox-check**: Run `gt mail drain` and quick inbox check. Skip individual message processing unless new MERGE_READY found.
-- **queue-scan**: Quick `gt mq list` check. If queue is empty, skip directly to check-integration-branches.
+- **queue-scan**: Quick `gt mq list <rig>` check (the rig argument is REQUIRED — without it the command errors out). If queue is empty, skip directly to check-integration-branches.
 - **process-branch through merge-push**: Only run if queue-scan found work. Otherwise SKIP all.
 - **loop-check through generate-summary**: SKIP if no merges were processed.
 - **check-integration-branches**: Quick check only.
@@ -107,7 +107,7 @@ When `await-event` outputs `EFFORT: full`, run all steps thoroughly (normal mode
 
 The goal: idle cycles should burn ~10% of the tokens a full patrol uses."""
 formula = "mol-refinery-patrol"
-version = 13
+version = 14
 
 [vars]
 [vars.wisp_type]
@@ -258,6 +258,11 @@ Check the beads merge queue - this is the SOURCE OF TRUTH for pending merges.
 git fetch --prune origin
 gt mq list <rig>
 ```
+
+🚨 **MANDATORY**: Use `gt mq list <rig>` (the rig argument is REQUIRED). Do NOT use
+`bd list --type=merge-request` or `bd list -l gt:merge-request` — those queries only
+search the issues table and miss MR beads, which are stored as ephemeral wisps
+(GH#2446). `gt mq list` queries both tables and is the only correct command here.
 
 The beads MQ tracks all pending merge requests. Do NOT rely on `git branch -r | grep polecat`
 as branches may exist without MR beads, or MR beads may exist for already-merged work.
@@ -948,9 +953,11 @@ gt mail archive <message-id>
 
 **Step 3: Check for orphaned MR beads**
 
-Look for open MR beads with no corresponding branch:
+Look for open MR beads with no corresponding branch. Use `gt mq list` (NOT
+`bd list --type=merge-request`) — MR beads are stored as ephemeral wisps and
+`bd list` only queries the issues table, missing them entirely (GH#2446):
 ```bash
-bd list --type=merge-request --status=open
+gt mq list <rig> --status=open --json
 ```
 
 For each open MR bead:
@@ -1029,7 +1036,7 @@ After await-event returns, check the EFFORT directive in the output:
 
 **If `EFFORT: reduced`** — Run ABBREVIATED patrol:
 - inbox-check: Quick drain + check for MERGE_READY only
-- queue-scan: Quick `gt mq list`. If empty, skip to check-integration-branches
+- queue-scan: Quick `gt mq list <rig>` (rig argument REQUIRED). If empty, skip to check-integration-branches
 - process-branch through merge-push: SKIP if queue empty
 - loop-check through generate-summary: SKIP if no merges processed
 - check-integration-branches: Quick check only
