@@ -219,3 +219,18 @@ func TestSaveFeedStrandedState_CreatesDirectory(t *testing.T) {
 		t.Fatal("state file not created")
 	}
 }
+
+// TestDispatchFeedDog_NoOp asserts that the deacon-side feed-dog dispatcher
+// is a no-op. Regression test for gt-0wb: the previous implementation slung
+// the LLM-driven mol-convoy-feed formula to a dog, which misrouted ready
+// issues cross-rig (e.g., assigned slumlords work to gastown polecats).
+// Convoy feeding is now exclusively the daemon ConvoyManager's job.
+func TestDispatchFeedDog_NoOp(t *testing.T) {
+	// Calling with arbitrary args (no real townRoot, no `gt` binary on PATH)
+	// must succeed and perform no exec. If the body were ever to re-introduce
+	// a `gt sling ...` invocation, this test would fail or hang on a missing
+	// binary / non-existent town root.
+	if err := dispatchFeedDog("/nonexistent/town", "hq-cv-zzzzz"); err != nil {
+		t.Fatalf("dispatchFeedDog must be a no-op; got error: %v", err)
+	}
+}

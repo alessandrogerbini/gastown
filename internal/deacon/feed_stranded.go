@@ -198,19 +198,18 @@ func FindStrandedConvoys(townRoot string) ([]StrandedConvoy, error) {
 }
 
 // FeedStranded detects stranded convoys and takes mechanical actions where safe.
-// Empty convoys (0 tracked) are auto-closed. Feedable convoys get a dog dispatched.
-// Convoys with tracked-but-not-ready issues are surfaced as "needs_attention" with
-// raw data (tracked_count, ready_count) for the deacon agent to inspect and decide.
-// Rate limits by maxPerCycle and per-convoy cooldown.
+// Empty convoys (0 tracked) are auto-closed. Feedable convoys (ready_count > 0)
+// are reported as "deferred" — actual feeding is performed deterministically by
+// the daemon's ConvoyManager (internal/daemon/convoy_manager.go). The previous
+// LLM-driven dog dispatch was retired after misrouting cross-rig (gt-0wb).
+// Convoys with tracked-but-not-ready issues are surfaced as "needs_attention"
+// with raw data (tracked_count, ready_count) for the deacon agent to inspect.
+// maxPerCycle and cooldown are retained for backward-compatibility but no
+// longer rate-limit mechanical actions.
 func FeedStranded(townRoot string, maxPerCycle int, cooldown time.Duration) *FeedResult {
+	_ = maxPerCycle // retained for signature compatibility
+	_ = cooldown    // retained for signature compatibility
 	result := &FeedResult{}
-
-	if maxPerCycle <= 0 {
-		maxPerCycle = DefaultMaxFeedsPerCycle
-	}
-	if cooldown <= 0 {
-		cooldown = DefaultFeedCooldown
-	}
 
 	// Find stranded convoys
 	stranded, err := FindStrandedConvoys(townRoot)

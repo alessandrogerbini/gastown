@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gt deacon feed-stranded` no longer misroutes convoys cross-rig (gt-0wb)** —
+  The deacon-side feeder used to dispatch the LLM-driven `mol-convoy-feed`
+  formula to a dog via `gt sling`. When given a convoy whose tracked issues
+  belonged to a different rig (e.g., slumlords sl-* issues in an hq-cv-*
+  convoy), the dog sometimes slung the convoy bead itself to a gastown
+  polecat instead of slinging each ready issue to its source rig, burning
+  Claude tokens on impossible work and polluting polecat sessions with
+  cross-rig branches. Stranded-convoy feeding is now exclusively performed
+  by the daemon's deterministic Go-side `ConvoyManager.feedFirstReady`,
+  which resolves rig from prefix and is rig-scoped by construction. The
+  deacon-side path now reports ready convoys as `deferred`. Empty-convoy
+  auto-close and needs-attention surfacing are unchanged.
+
 ## [1.0.1] - 2026-04-25
 
 ### Fixed
