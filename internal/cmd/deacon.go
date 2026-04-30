@@ -1597,6 +1597,8 @@ func runDeaconFeedStranded(cmd *cobra.Command, args []string) error {
 
 	for _, d := range result.Details {
 		switch d.Action {
+		case "deferred":
+			fmt.Printf("  %s %s: %s\n", style.Dim.Render("→"), d.ConvoyID, d.Message)
 		case "fed":
 			fmt.Printf("  %s %s: %s\n", style.Bold.Render("✓"), d.ConvoyID, d.Message)
 		case "closed":
@@ -1617,8 +1619,8 @@ func runDeaconFeedStranded(cmd *cobra.Command, args []string) error {
 	}
 
 	// Summary
-	fmt.Printf("\n%s Fed: %d, Closed: %d, Needs attention: %d, Skipped: %d, Errors: %d\n",
-		style.Bold.Render("●"), result.Fed, result.Closed, result.NeedsAttention, result.Skipped, result.Errors)
+	fmt.Printf("\n%s Closed: %d, Needs attention: %d, Errors: %d (feeding deferred to daemon ConvoyManager)\n",
+		style.Bold.Render("●"), result.Closed, result.NeedsAttention, result.Errors)
 
 	return nil
 }
