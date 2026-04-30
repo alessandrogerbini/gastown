@@ -328,14 +328,12 @@ A convoy is "stranded" when it is open AND either:
 
 This command:
 1. Runs 'gt convoy stranded --json' to find stranded convoys
-2. For feedable convoys (ready_count > 0): dispatches a dog via gt sling
+2. For feedable convoys (ready_count > 0): reports as "deferred" — actual
+   feeding is performed deterministically by the daemon's ConvoyManager
+   (internal/daemon/convoy_manager.go). The previous LLM-driven dog
+   dispatch was retired after misrouting cross-rig (gt-0wb).
 3. For empty convoys (tracked_count == 0): auto-closes via gt convoy check
 4. For tracked-but-not-ready convoys: surfaces raw data for deacon review
-5. Rate limits to avoid spawning too many dogs at once
-
-Rate limiting:
-- Per-cycle limit (default 3): max convoys fed per invocation
-- Per-convoy cooldown (default 10m): prevents re-feeding before dog finishes
 
 This is called by the Deacon during patrol. Run manually for debugging.
 

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/steveyegge/gastown/internal/constants"
 	"github.com/steveyegge/gastown/internal/util"
 )
 
@@ -239,8 +238,6 @@ func FeedStranded(townRoot string, maxPerCycle int, cooldown time.Duration) *Fee
 		return result
 	}
 
-	fedCount := 0
-
 	for _, convoy := range stranded {
 		// Handle convoys with no ready issues.
 		if convoy.ReadyCount == 0 {
@@ -278,47 +275,20 @@ func FeedStranded(townRoot string, maxPerCycle int, cooldown time.Duration) *Fee
 			continue
 		}
 
-		// Rate limit: check per-cycle cap
-		if fedCount >= maxPerCycle {
-			result.Details = append(result.Details, FeedConvoyResult{
-				ConvoyID: convoy.ID,
-				Action:   "limit",
-				Message:  fmt.Sprintf("skipped: per-cycle limit reached (%d/%d)", fedCount, maxPerCycle),
-			})
-			continue
-		}
-
-		// Rate limit: check per-convoy cooldown
-		convoyState := state.GetConvoyState(convoy.ID)
-		if convoyState.IsInCooldown(cooldown) {
-			remaining := convoyState.CooldownRemaining(cooldown)
-			result.Skipped++
-			result.Details = append(result.Details, FeedConvoyResult{
-				ConvoyID: convoy.ID,
-				Action:   "cooldown",
-				Message:  fmt.Sprintf("in cooldown (remaining: %s)", remaining.Round(time.Second)),
-			})
-			continue
-		}
-
-		// Dispatch dog to feed the convoy
-		if err := dispatchFeedDog(townRoot, convoy.ID); err != nil {
-			result.Errors++
-			result.Details = append(result.Details, FeedConvoyResult{
-				ConvoyID: convoy.ID,
-				Action:   "error",
-				Message:  fmt.Sprintf("failed to dispatch feed dog: %v", err),
-			})
-			continue
-		}
-
-		convoyState.RecordFeed()
-		fedCount++
-		result.Fed++
+		// Convoy feeding is handled by the daemon's ConvoyManager (event-driven
+		// + 30s periodic scan in internal/daemon/convoy_manager.go). The deacon
+		// no longer dispatches feeding dogs because the LLM-driven mol-convoy-feed
+		// formula misrouted ready issues cross-rig (gt-0wb): a dog given a convoy
+		// with sl-* (slumlords) tracked issues sometimes slung the convoy bead
+		// itself to a gastown polecat instead of slinging each ready issue to
+		// its own rig. The daemon's feedFirstReady() is deterministic Go that
+		// resolves rig from prefix, so feeding stays rig-scoped.
 		result.Details = append(result.Details, FeedConvoyResult{
-			ConvoyID: convoy.ID,
-			Action:   "fed",
-			Message:  fmt.Sprintf("dispatched dog to feed (%d ready issues)", convoy.ReadyCount),
+			ConvoyID:     convoy.ID,
+			Action:       "deferred",
+			Message:      fmt.Sprintf("%d ready issues — feeding handled by daemon ConvoyManager", convoy.ReadyCount),
+			TrackedCount: convoy.TrackedCount,
+			ReadyCount:   convoy.ReadyCount,
 		})
 	}
 
@@ -343,15 +313,13 @@ func closeEmptyConvoy(townRoot, convoyID string) error {
 	return cmd.Run()
 }
 
-// dispatchFeedDog dispatches a dog to feed a stranded convoy via gt sling.
-func dispatchFeedDog(townRoot, convoyID string) error {
-	cmd := exec.Command("gt", "sling", constants.MolConvoyFeed, "deacon/dogs",
-		"--var", fmt.Sprintf("convoy=%s", convoyID))
-	cmd.Dir = townRoot
-	util.SetDetachedProcessGroup(cmd)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+// dispatchFeedDog is retained as a deprecated no-op. Convoy feeding is
+// now handled exclusively by the daemon's ConvoyManager
+// (internal/daemon/convoy_manager.go). The previous implementation slung
+// the LLM-driven mol-convoy-feed formula to a dog, which misrouted ready
+// issues cross-rig (gt-0wb).
+func dispatchFeedDog(_ string, _ string) error {
+	return nil
 }
 
 // PruneFeedStrandedState removes entries for convoys that are no longer open.
