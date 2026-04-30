@@ -390,14 +390,23 @@ type PolecatListItem struct {
 }
 
 // effectivePolecatState returns the observable state used by polecat list output.
-// Session liveness is ground truth for working/idle/done transitions. Zombie entries
-// are never auto-rewritten.
+// The bead state from loadFromBeads is the source of truth — it already accounts
+// for session liveness via heartbeat checks. Zombie entries are never auto-rewritten.
 func effectivePolecatState(item PolecatListItem) polecat.State {
 	state := item.State
-	// A running session overrides both "done" and "idle" — the polecat is working.
-	// "idle" can be stale when a polecat is reused (cross-rig beads, stale heartbeat,
-	// or beads query timing), and "done" can be stale when gt done didn't complete.
-	if item.SessionRunning && (state == polecat.StateDone || state == polecat.StateIdle) {
+	// "done" is a transient state — a polecat that ran 'gt done' but hasn't
+	// fully self-cleaned. A running session means cleanup is incomplete, so
+	// treat it as still working until cleanup finishes.
+	if item.SessionRunning && state == polecat.StateDone {
+		return polecat.StateWorking
+	}
+	// "idle" means the polecat completed its work and has no assignment. A
+	// lingering tmux session (e.g., post-`gt done` cleanup hasn't finished, or
+	// a stale-but-existing tmux session) does NOT mean the polecat is working
+	// — it's still idle (gt-1zd). Only override to working when an issue is
+	// actually assigned, which catches the brief stale-bead race window when
+	// a fresh assignment hasn't propagated yet.
+	if item.SessionRunning && state == polecat.StateIdle && item.Issue != "" {
 		return polecat.StateWorking
 	}
 	// When session is dead but beads still says "working", mark as stalled

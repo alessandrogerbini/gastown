@@ -46,10 +46,19 @@ func TestEffectivePolecatState(t *testing.T) {
 			want: polecat.StateIdle,
 		},
 		{
-			name: "idle-session-running-becomes-working",
+			name: "idle-session-running-no-issue-stays-idle",
 			item: PolecatListItem{
 				State:          polecat.StateIdle,
 				SessionRunning: true,
+			},
+			want: polecat.StateIdle,
+		},
+		{
+			name: "idle-session-running-with-issue-becomes-working",
+			item: PolecatListItem{
+				State:          polecat.StateIdle,
+				SessionRunning: true,
+				Issue:          "gt-abc",
 			},
 			want: polecat.StateWorking,
 		},
